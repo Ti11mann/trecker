@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trecker</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#3B6D11">
+<style>
+:root{--bg:#fff;--fg:#1f1f1f;--mut:#6b6b6b;--line:#d1d1d1;--panel:#fff;--hov:#f0f0f0}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1a1a;--fg:#ececec;--mut:#9a9a9a;--line:#444;--panel:#262626;--hov:#333}}
+*{box-sizing:border-box;border-radius:0}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:10px}
+#top{display:flex;gap:14px;align-items:center;margin-bottom:10px;color:var(--mut);font-size:12px;flex-wrap:wrap}
+#sel{display:flex;gap:14px;flex-wrap:wrap}
+#top label{display:flex;gap:4px;align-items:center;cursor:pointer;user-select:none}
+#sync{margin-left:auto;width:10px;height:10px;background:var(--line)}
+#sync.busy{background:#EF9F27}#sync.err{background:#E24B4A}
+#cols{display:flex;gap:8px;align-items:flex-start}
+.col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;min-height:60px;padding-bottom:40px}
+.fr{border:2px solid;padding:4px;display:flex;flex-direction:column;gap:3px}
+.fh{font-size:11px;display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:6px;white-space:nowrap;overflow:hidden;cursor:context-menu}
+.fh .n{overflow:hidden;text-overflow:ellipsis}.fh .c{color:var(--mut)}
+.b{padding:2px 5px;font-size:11px;line-height:1.3;overflow:hidden;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.b b{font-weight:600;margin-right:6px}
+.b.k{white-space:nowrap;text-overflow:ellipsis}
+.empty{height:20px}
+#tip{position:fixed;z-index:20;max-width:300px;background:var(--panel);border:1px solid var(--line);padding:6px 8px;font-size:12px;display:none;pointer-events:none;white-space:pre-wrap}
+#tip.pin{pointer-events:auto}
+#tip .h{font-weight:600}#tip .s{color:var(--mut);margin-top:4px}
+#menu{position:fixed;z-index:30;background:var(--panel);border:1px solid var(--line);display:none;min-width:170px;padding:3px 0}
+#menu div{padding:5px 10px;cursor:pointer;display:flex;gap:8px;align-items:center;font-size:13px}
+#menu div:hover{background:var(--hov)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:3px 0}
+#menu i{display:inline-block;width:11px;height:11px}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:40;display:none;align-items:center;justify-content:center;padding:12px}
+#dlg{background:var(--panel);border:1px solid var(--line);padding:12px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:8px}
+#dlg label{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+#dlg label.row{flex-direction:row;align-items:center;gap:6px}
+input,textarea,select,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);padding:5px 6px}
+textarea{min-height:90px;resize:vertical}
+button{cursor:pointer}button.p{background:#3B6D11;color:#fff;border-color:#3B6D11}
+.btns{display:flex;gap:8px;justify-content:flex-end}
+</style>
+</head>
+<body>
+<div id="top"><span id="sel"></span><span id="sync" title=""></span></div>
+<div id="cols"></div>
+<div id="tip"></div>
+<div id="menu"></div>
+<div id="ov"><form id="dlg"></form></div>
+<script>
+const CFG={owner:'Ti11mann',repo:'trecker-data',path:'data.json',branch:'main'};
+const API=`https://api.github.com/repos/${CFG.owner}/${CFG.repo}/contents/${CFG.path}`;
+const ST=[{bg:'#D1D1D1',fg:'#444444',bd:'#878787',n:'offen'},{bg:'#FAC775',fg:'#633806',bd:'#BA7517',n:'bearbeitet'},{bg:'#85B7EB',fg:'#042C53',bd:'#185FA5',n:'zusammengefasst'},{bg:'#5DCAA5',fg:'#04342C',bd:'#0F6E56',n:'gelernt'}];
+const H={k:26,m:46,l:76};
+const EFF={k:'kurz (bis 30 min)',m:'mittel (bis 2 h)',l:'lang (mehr als 2 h)'};
+let data=null,token=localStorage.getItem('trecker_token');
+let shown=JSON.parse(localStorage.getItem('trecker_sel')||'null');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+function b64enc(s){const b=new TextEncoder().encode(s);let x='';for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x)}
+function b64dec(s){const x=atob(s.replace(/\n/g,''));const b=new Uint8Array(x.length);for(let i=0;i<x.length;i++)b[i]=x.charCodeAt(i);return new TextDecoder().decode(b)}
+async function gh(method,body){
+  const r=await fetch(API+(method==='GET'?`?ref=${CFG.branch}&t=${Date.now()}`:''),{method,cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},body:body?JSON.stringify(body):undefined});
+  if(r.status===401||r.status===403&&method==='GET'){localStorage.removeItem('trecker_token');token=null;setup('Token ungültig oder ohne Zugriff.');throw new Error('auth')}
+  if(!r.ok){const e=new Error(r.status);e.status=r.status;throw e}
+  return r.json();
+}
+async function load(){const j=await gh('GET');return{d:JSON.parse(b64dec(j.content)),sha:j.sha}}
+
+let queue=Promise.resolve(),pending=0;
+function sync(s,t){const e=$('sync');e.className=s;e.title=t||''}
+function change(msg,fn){
+  fn(data);render();pending++;sync('busy');
+  queue=queue.then(async()=>{
+    for(let i=0;i<4;i++){
+      try{const {d,sha}=await load();fn(d);
+        await gh('PUT',{message:msg,content:b64enc(JSON.stringify(d,null,1)),sha,branch:CFG.branch});
+        if(--pending===0){data=d;render();sync('','gespeichert '+new Date().toLocaleTimeString('de-DE'))}return}
+      catch(e){if(e.message==='auth')return;if(e.status!==409&&e.status!==422||i===3){pending--;sync('err','Speichern fehlgeschlagen ('+e.message+')');return}}
+    }
+  });
+}
+function log(d,o){(d.log=d.log||[]).push(Object.assign({t:new Date().toISOString()},o))}
+function find(d,bid){for(const m of d.modules)for(const t of m.topics){const i=t.blocks.findIndex(b=>b.id===bid);if(i>=0)return{m,t,b:t.blocks[i],i}}return null}
+function findT(d,tid){for(const m of d.modules){const i=m.topics.findIndex(t=>t.id===tid);if(i>=0)return{m,t:m.topics[i],i}}return null}
+
+function render(){
+  const sel=$('sel');sel.innerHTML='';
+  if(!shown)shown=data.modules.map(m=>m.id);
+  data.modules.forEach(m=>{const l=document.createElement('label');const i=document.createElement('input');i.type='checkbox';i.checked=shown.includes(m.id);
+    i.onchange=()=>{shown=i.checked?[...shown,m.id]:shown.filter(x=>x!==m.id);localStorage.setItem('trecker_sel',JSON.stringify(shown));render()};
+    l.append(i,m.name);sel.append(l)});
+  const cols=$('cols');cols.innerHTML='';
+  data.modules.filter(m=>shown.includes(m.id)).forEach(m=>{
+    const c=document.createElement('div');c.className='col';c.dataset.m=m.id;
+    m.topics.forEach(t=>{
+      const req=t.blocks.filter(b=>!b.optional),n=req.length,lo=n?Math.min(...req.map(b=>b.stage)):0,cnt=k=>req.filter(b=>b.stage>=k).length;
+      const f=document.createElement('div');f.className='fr';f.style.borderColor=ST[lo].bd;f.dataset.t=t.id;
+      f.innerHTML=`<div class="fh"><span class="n">${esc(t.name)}</span><span class="c">${n?`${cnt(1)}/${n} · ${cnt(2)}/${n} · ${cnt(3)}/${n}`:'–'}</span></div>`;
+      t.blocks.forEach(b=>{const s=ST[b.stage],d=document.createElement('div');d.className='b '+b.effort;d.dataset.b=b.id;
+        d.style.cssText=`height:${H[b.effort]}px;background:${s.bg};color:${s.fg};opacity:${b.optional?.4:1}`;
+        d.innerHTML=`<b>${esc(b.name)}</b>${esc(b.topics)}`;f.append(d)});
+      if(!t.blocks.length){const e=document.createElement('div');e.className='empty';f.append(e)}
+      c.append(f)});
+    cols.append(c)});
+}
+
+const tip=$('tip');let pinned=null;
+function showTip(el,x,y,pin){const b=find(data,el.dataset.b)?.b;if(!b)return;
+  const last=[...(data.log||[])].reverse().find(l=>l.b===b.id&&l.a==='stage');
+  tip.innerHTML=`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>`;
+  tip.style.display='block';tip.classList.toggle('pin',!!pin);pinned=pin?el:null;
+  const r=tip.getBoundingClientRect();tip.style.left=Math.max(4,Math.min(x+12,innerWidth-r.width-4))+'px';tip.style.top=Math.max(4,Math.min(y+12,innerHeight-r.height-4))+'px'}
+function hideTip(){tip.style.display='none';pinned=null}
+document.addEventListener('mousemove',e=>{if(pinned||$('menu').style.display==='block')return;const el=e.target.closest('.b');el?showTip(el,e.clientX,e.clientY):hideTip()});
+document.addEventListener('click',e=>{if(e.target.closest('#menu')||e.target.closest('#ov'))return;closeMenu();if(longFired){longFired=false;return}
+  const el=e.target.closest('.b');if(el&&pinned!==el)showTip(el,e.clientX,e.clientY,true);else hideTip()});
+
+const menu=$('menu');
+function closeMenu(){menu.style.display='none'}
+function openMenu(items,x,y){hideTip();menu.innerHTML='';items.forEach(it=>{if(it==='-'){menu.append(document.createElement('hr'));return}
+  const d=document.createElement('div');d.innerHTML=(it.c?`<i style="background:${it.c}"></i>`:'')+esc(it.t);d.onclick=e=>{e.stopPropagation();closeMenu();it.f()};menu.append(d)});
+  menu.style.display='block';const r=menu.getBoundingClientRect();menu.style.left=Math.min(x,innerWidth-r.width-4)+'px';menu.style.top=Math.min(y,innerHeight-r.height-4)+'px'}
+function ctx(target,x,y){
+  const bl=target.closest('.b'),fr=target.closest('.fr'),col=target.closest('.col');
+  if(bl){const id=bl.dataset.b,{b}=find(data,id);
+    openMenu([...ST.map((s,i)=>({t:i+' '+s.n+(b.stage===i?'  ✓':''),c:s.bg,f:()=>setStage(id,i)})),'-',
+      {t:'Notizen',f:()=>editNotes(id)},{t:'Block bearbeiten',f:()=>editBlock(id)},{t:'Block löschen',f:()=>delBlock(id)}],x,y);return true}
+  if(fr){const tid=fr.dataset.t;openMenu([{t:'Block hinzufügen',f:()=>editBlock(null,tid)},'-',{t:'Thema umbenennen',f:()=>editTopic(tid)},{t:'Thema darunter einfügen',f:()=>editTopic(null,null,tid)},{t:'Thema löschen',f:()=>delTopic(tid)}],x,y);return true}
+  if(col){const mid=col.dataset.m;openMenu([{t:'Thema hinzufügen',f:()=>editTopic(null,mid)}],x,y);return true}
+  return false}
+document.addEventListener('contextmenu',e=>{if(ctx(e.target,e.clientX,e.clientY))e.preventDefault()});
+let lp=null,longFired=false;
+document.addEventListener('touchstart',e=>{if(e.touches.length!==1)return;const t=e.touches[0],tg=e.target;longFired=false;
+  lp=setTimeout(()=>{lp=null;if(ctx(tg,t.clientX,t.clientY)){longFired=true;navigator.vibrate?.(15)}},500)},{passive:true});
+['touchmove','touchend','touchcancel'].forEach(ev=>document.addEventListener(ev,()=>{if(lp){clearTimeout(lp);lp=null}},{passive:true}));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();hideTip();closeDlg()}});
+
+const ov=$('ov'),dlg=$('dlg');
+function closeDlg(){ov.style.display='none';dlg.innerHTML=''}
+function form(html,onok){dlg.innerHTML=html+'<div class="btns"><button type="button" id="cx">Abbrechen</button><button class="p">OK</button></div>';ov.style.display='flex';
+  $('cx').onclick=closeDlg;dlg.onsubmit=e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(dlg));fd.optional=!!dlg.querySelector('[name=optional]')?.checked;closeDlg();onok(fd)};
+  dlg.querySelector('input,textarea')?.focus()}
+ov.addEventListener('mousedown',e=>{if(e.target===ov)closeDlg()});
+
+function setStage(id,s){const cur=find(data,id).b;if(cur.stage===s)return;
+  change(`${cur.name}: Stufe ${cur.stage} → ${s}`,d=>{const x=find(d,id);if(!x)return;log(d,{m:x.m.id,b:id,a:'stage',from:x.b.stage,to:s});x.b.stage=s})}
+function editNotes(id){const b=find(data,id).b;
+  form(`<label>Notizen ${esc(b.name)}<textarea name="notes">${esc(b.notes)}</textarea></label>`,fd=>
+    change(`${b.name}: Notizen`,d=>{const x=find(d,id);if(!x)return;x.b.notes=fd.notes;log(d,{m:x.m.id,b:id,a:'notes'})}))}
+function editBlock(id,tid){const b=id?find(data,id).b:{name:'',topics:'',effort:'m',optional:false};
+  form(`<label>Name<input name="name" required value="${esc(b.name)}"></label><label>Themen<textarea name="topics">${esc(b.topics)}</textarea></label>
+  <label>Aufwand<select name="effort">${Object.entries(EFF).map(([k,v])=>`<option value="${k}"${b.effort===k?' selected':''}>${v}</option>`).join('')}</select></label>
+  <label class="row"><input type="checkbox" name="optional"${b.optional?' checked':''}>optional</label>`,fd=>{
+    if(id)change(`${fd.name}: bearbeitet`,d=>{const x=find(d,id);if(!x)return;Object.assign(x.b,{name:fd.name,topics:fd.topics,effort:fd.effort,optional:fd.optional});log(d,{m:x.m.id,b:id,a:'edit'})});
+    else{const nid=uid('b');change(`${fd.name}: neu`,d=>{const x=findT(d,tid);if(!x||find(d,nid))return;x.t.blocks.push({id:nid,name:fd.name,topics:fd.topics,effort:fd.effort,optional:fd.optional,stage:0,notes:''});log(d,{m:x.m.id,b:nid,a:'add'})})}})}
+function delBlock(id){const b=find(data,id).b;if(!confirm(b.name+' löschen?'))return;
+  change(`${b.name}: gelöscht`,d=>{const x=find(d,id);if(!x)return;x.t.blocks.splice(x.i,1);log(d,{m:x.m.id,b:id,a:'delete',name:b.name})})}
+function editTopic(tid,mid,after){const t=tid?findT(data,tid).t:{name:''};
+  form(`<label>Thema<input name="name" required value="${esc(t.name)}"></label>`,fd=>{
+    if(tid)change(`Thema ${fd.name}: umbenannt`,d=>{const x=findT(d,tid);if(x)x.t.name=fd.name});
+    else{const nid=uid('t');change(`Thema ${fd.name}: neu`,d=>{if(findT(d,nid))return;const nt={id:nid,name:fd.name,blocks:[]};
+      if(after){const x=findT(d,after);if(x)x.m.topics.splice(x.i+1,0,nt)}else d.modules.find(m=>m.id===mid)?.topics.push(nt)})}})}
+function delTopic(tid){const t=findT(data,tid).t;if(!confirm('Thema '+t.name+(t.blocks.length?' mit '+t.blocks.length+' Blöcken':'')+' löschen?'))return;
+  change(`Thema ${t.name}: gelöscht`,d=>{const x=findT(d,tid);if(x)x.m.topics.splice(x.i,1)})}
+
+function setup(msg){
+  form(`<label>GitHub-Token${msg?' – '+esc(msg):''}<input name="tok" type="password" required autocomplete="off"></label>`,fd=>{token=fd.tok.trim();localStorage.setItem('trecker_token',token);start()});
+  $('cx').style.display='none'}
+async function start(){if(!token)return setup();sync('busy');
+  try{data=(await load()).d;render();sync('','geladen '+new Date().toLocaleTimeString('de-DE'))}
+  catch(e){if(e.message!=='auth')sync('err','Laden fehlgeschlagen ('+e.message+')')}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&token&&!pending)start()});
+start();
+</script>
+</body>
+</html>
