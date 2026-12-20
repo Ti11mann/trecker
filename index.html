@@ -30,7 +30,7 @@ body{padding:10px}
 .empty{height:20px}
 #tip{position:fixed;z-index:20;max-width:300px;background:var(--panel);border:1px solid var(--line);padding:6px 8px;font-size:12px;display:none;pointer-events:none;white-space:pre-wrap}
 #tip.pin{pointer-events:auto}
-#tip .h{font-weight:600}#tip .s{color:var(--mut);margin-top:4px}
+#tip .h{font-weight:600}#tip a{color:#185FA5}@media (prefers-color-scheme:dark){#tip a{color:#85B7EB}}#tip .s{color:var(--mut);margin-top:4px}
 #menu{position:fixed;z-index:30;background:var(--panel);border:1px solid var(--line);display:none;min-width:170px;padding:3px 0}
 #menu div{padding:5px 10px;cursor:pointer;display:flex;gap:8px;align-items:center;font-size:13px}
 #menu div:hover{background:var(--hov)}
@@ -115,7 +115,7 @@ function render(){
 const tip=$('tip');let pinned=null;
 function showTip(el,x,y,pin){const b=find(data,el.dataset.b)?.b;if(!b)return;
   const last=[...(data.log||[])].reverse().find(l=>l.b===b.id&&l.a==='stage');
-  tip.innerHTML=`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>`;
+  tip.innerHTML=`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>${b.link?`<div class="s"><a href="${esc(b.link)}" target="_blank" rel="noopener">Blatt</a></div>`:''}`;
   tip.style.display='block';tip.classList.toggle('pin',!!pin);pinned=pin?el:null;
   const r=tip.getBoundingClientRect();tip.style.left=Math.max(4,Math.min(x+12,innerWidth-r.width-4))+'px';tip.style.top=Math.max(4,Math.min(y+12,innerHeight-r.height-4))+'px'}
 function hideTip(){tip.style.display='none';pinned=null}
@@ -155,12 +155,13 @@ function setStage(id,s){const cur=find(data,id).b;if(cur.stage===s)return;
 function editNotes(id){const b=find(data,id).b;
   form(`<label>Notizen ${esc(b.name)}<textarea name="notes">${esc(b.notes)}</textarea></label>`,fd=>
     change(`${b.name}: Notizen`,d=>{const x=find(d,id);if(!x)return;x.b.notes=fd.notes;log(d,{m:x.m.id,b:id,a:'notes'})}))}
-function editBlock(id,tid){const b=id?find(data,id).b:{name:'',topics:'',effort:'m',optional:false};
+function editBlock(id,tid){const b=id?find(data,id).b:{name:'',topics:'',link:(findT(data,tid)?.t.blocks.slice(-1)[0]?.link)||'',effort:'m',optional:false};
   form(`<label>Name<input name="name" required value="${esc(b.name)}"></label><label>Themen<textarea name="topics">${esc(b.topics)}</textarea></label>
+  <label>Link Blatt<input name="link" type="url" value="${esc(b.link)}"></label>
   <label>Aufwand<select name="effort">${Object.entries(EFF).map(([k,v])=>`<option value="${k}"${b.effort===k?' selected':''}>${v}</option>`).join('')}</select></label>
   <label class="row"><input type="checkbox" name="optional"${b.optional?' checked':''}>optional</label>`,fd=>{
-    if(id)change(`${fd.name}: bearbeitet`,d=>{const x=find(d,id);if(!x)return;Object.assign(x.b,{name:fd.name,topics:fd.topics,effort:fd.effort,optional:fd.optional});log(d,{m:x.m.id,b:id,a:'edit'})});
-    else{const nid=uid('b');change(`${fd.name}: neu`,d=>{const x=findT(d,tid);if(!x||find(d,nid))return;x.t.blocks.push({id:nid,name:fd.name,topics:fd.topics,effort:fd.effort,optional:fd.optional,stage:0,notes:''});log(d,{m:x.m.id,b:nid,a:'add'})})}})}
+    if(id)change(`${fd.name}: bearbeitet`,d=>{const x=find(d,id);if(!x)return;Object.assign(x.b,{name:fd.name,topics:fd.topics,link:fd.link,effort:fd.effort,optional:fd.optional});log(d,{m:x.m.id,b:id,a:'edit'})});
+    else{const nid=uid('b');change(`${fd.name}: neu`,d=>{const x=findT(d,tid);if(!x||find(d,nid))return;x.t.blocks.push({id:nid,name:fd.name,topics:fd.topics,link:fd.link,effort:fd.effort,optional:fd.optional,stage:0,notes:''});log(d,{m:x.m.id,b:nid,a:'add'})})}})}
 function delBlock(id){const b=find(data,id).b;if(!confirm(b.name+' löschen?'))return;
   change(`${b.name}: gelöscht`,d=>{const x=find(d,id);if(!x)return;x.t.blocks.splice(x.i,1);log(d,{m:x.m.id,b:id,a:'delete',name:b.name})})}
 function editTopic(tid,mid,after){const t=tid?findT(data,tid).t:{name:''};
