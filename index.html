@@ -120,7 +120,7 @@ function showTopic(el,x,y){const f=el.closest('.fr'),x2=findT(data,f.dataset.t);
   place(`<div class="h">${esc(x2.t.name)}</div>${ls.map(lk).join('')||'<div class="s">keine Links</div>'}`,x,y,true,el)}
 function showTip(el,x,y,pin){const b=find(data,el.dataset.b)?.b;if(!b)return;
   const last=[...(data.log||[])].reverse().find(l=>l.b===b.id&&l.a==='stage');
-  place(`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>${b.link?`<div class="s"><a href="${esc(b.link)}" target="_blank" rel="noopener">Blatt</a></div>`:''}`,x,y,pin,el)}
+  place(`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>${b.link||b.loesung?`<div class="s">${b.link?`<a href="${esc(b.link)}" target="_blank" rel="noopener">Blatt</a>`:''}${b.link&&b.loesung?' · ':''}${b.loesung?`<a href="${esc(b.loesung)}" target="_blank" rel="noopener">Lösung</a>`:''}</div>`:''}`,x,y,pin,el)}
 function hideTip(){tip.style.display='none';pinned=null}
 document.addEventListener('mousemove',e=>{if(pinned||$('menu').style.display==='block')return;const el=e.target.closest('.b');el?showTip(el,e.clientX,e.clientY):hideTip()});
 document.addEventListener('click',e=>{if(e.target.closest('#menu')||e.target.closest('#ov'))return;closeMenu();if(longFired){longFired=false;return}
@@ -159,13 +159,13 @@ function setStage(id,s){const cur=find(data,id).b;if(cur.stage===s)return;
 function editNotes(id){const b=find(data,id).b;
   form(`<label>Notizen ${esc(b.name)}<textarea name="notes">${esc(b.notes)}</textarea></label>`,fd=>
     change(`${b.name}: Notizen`,d=>{const x=find(d,id);if(!x)return;x.b.notes=fd.notes;log(d,{m:x.m.id,b:id,a:'notes'})}))}
-function editBlock(id,tid){const b=id?find(data,id).b:{name:'',topics:'',link:(findT(data,tid)?.t.blocks.slice(-1)[0]?.link)||'',effort:'m',optional:false};
+function editBlock(id,tid){const b=id?find(data,id).b:{name:'',topics:'',link:(findT(data,tid)?.t.blocks.slice(-1)[0]?.link)||'',loesung:(findT(data,tid)?.t.blocks.slice(-1)[0]?.loesung)||'',effort:'m',optional:false};
   form(`<label>Name<input name="name" required value="${esc(b.name)}"></label><label>Themen<textarea name="topics">${esc(b.topics)}</textarea></label>
-  <label>Link Blatt<input name="link" type="url" value="${esc(b.link)}"></label>
+  <label>Link Blatt<input name="link" type="url" value="${esc(b.link)}"></label><label>Link Lösung<input name="loesung" type="url" value="${esc(b.loesung)}"></label>
   <label>Aufwand<select name="effort">${Object.entries(EFF).map(([k,v])=>`<option value="${k}"${b.effort===k?' selected':''}>${v}</option>`).join('')}</select></label>
   <label class="row"><input type="checkbox" name="optional"${b.optional?' checked':''}>optional</label>`,fd=>{
-    if(id)change(`${fd.name}: bearbeitet`,d=>{const x=find(d,id);if(!x)return;Object.assign(x.b,{name:fd.name,topics:fd.topics,link:fd.link,effort:fd.effort,optional:fd.optional});log(d,{m:x.m.id,b:id,a:'edit'})});
-    else{const nid=uid('b');change(`${fd.name}: neu`,d=>{const x=findT(d,tid);if(!x||find(d,nid))return;x.t.blocks.push({id:nid,name:fd.name,topics:fd.topics,link:fd.link,effort:fd.effort,optional:fd.optional,stage:0,notes:''});log(d,{m:x.m.id,b:nid,a:'add'})})}})}
+    if(id)change(`${fd.name}: bearbeitet`,d=>{const x=find(d,id);if(!x)return;Object.assign(x.b,{name:fd.name,topics:fd.topics,link:fd.link,loesung:fd.loesung,effort:fd.effort,optional:fd.optional});log(d,{m:x.m.id,b:id,a:'edit'})});
+    else{const nid=uid('b');change(`${fd.name}: neu`,d=>{const x=findT(d,tid);if(!x||find(d,nid))return;x.t.blocks.push({id:nid,name:fd.name,topics:fd.topics,link:fd.link,loesung:fd.loesung,effort:fd.effort,optional:fd.optional,stage:0,notes:''});log(d,{m:x.m.id,b:nid,a:'add'})})}})}
 function delBlock(id){const b=find(data,id).b;if(!confirm(b.name+' löschen?'))return;
   change(`${b.name}: gelöscht`,d=>{const x=find(d,id);if(!x)return;x.t.blocks.splice(x.i,1);log(d,{m:x.m.id,b:id,a:'delete',name:b.name})})}
 const parseLinks=s=>s.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.lastIndexOf('|');return i<0?{t:l,u:l}:{t:l.slice(0,i).trim()||l.slice(i+1).trim(),u:l.slice(i+1).trim()}});
