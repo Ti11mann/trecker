@@ -22,7 +22,7 @@ body{padding:10px}
 #cols{display:flex;gap:8px;align-items:flex-start}
 .col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px;min-height:60px;padding-bottom:40px}
 .fr{border:2px solid;padding:4px;display:flex;flex-direction:column;gap:3px}
-.fh{font-size:11px;display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:6px;white-space:nowrap;overflow:hidden;cursor:context-menu}
+.fh{cursor:pointer;font-size:11px;display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:6px;white-space:nowrap;overflow:hidden;cursor:context-menu}
 .fh .n{overflow:hidden;text-overflow:ellipsis}.fh .c{color:var(--mut)}
 .b{padding:2px 5px;font-size:11px;line-height:1.3;overflow:hidden;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .b b{font-weight:600;margin-right:6px}
@@ -113,14 +113,18 @@ function render(){
 }
 
 const tip=$('tip');let pinned=null;
+const lk=l=>`<div><a href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)}</a></div>`;
+function place(html,x,y,pin,el){tip.innerHTML=html;tip.style.display='block';tip.classList.toggle('pin',!!pin);pinned=pin?el:null;
+  const r=tip.getBoundingClientRect();tip.style.left=Math.max(4,Math.min(x+12,innerWidth-r.width-4))+'px';tip.style.top=Math.max(4,Math.min(y+12,innerHeight-r.height-4))+'px'}
+function showTopic(el,x,y){const f=el.closest('.fr'),x2=findT(data,f.dataset.t);if(!x2)return;const ls=[...(x2.m.links||[]),...(x2.t.links||[])];
+  place(`<div class="h">${esc(x2.t.name)}</div>${ls.map(lk).join('')||'<div class="s">keine Links</div>'}`,x,y,true,el)}
 function showTip(el,x,y,pin){const b=find(data,el.dataset.b)?.b;if(!b)return;
   const last=[...(data.log||[])].reverse().find(l=>l.b===b.id&&l.a==='stage');
-  tip.innerHTML=`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>${b.link?`<div class="s"><a href="${esc(b.link)}" target="_blank" rel="noopener">Blatt</a></div>`:''}`;
-  tip.style.display='block';tip.classList.toggle('pin',!!pin);pinned=pin?el:null;
-  const r=tip.getBoundingClientRect();tip.style.left=Math.max(4,Math.min(x+12,innerWidth-r.width-4))+'px';tip.style.top=Math.max(4,Math.min(y+12,innerHeight-r.height-4))+'px'}
+  place(`<div class="h">${esc(b.name)}</div><div>${esc(b.topics)}</div>${b.notes?`<div class="s">${esc(b.notes)}</div>`:''}<div class="s">${ST[b.stage].n} · ${EFF[b.effort]}${b.optional?' · optional':''}${last?' · '+new Date(last.t).toLocaleDateString('de-DE'):''}</div>${b.link?`<div class="s"><a href="${esc(b.link)}" target="_blank" rel="noopener">Blatt</a></div>`:''}`,x,y,pin,el)}
 function hideTip(){tip.style.display='none';pinned=null}
 document.addEventListener('mousemove',e=>{if(pinned||$('menu').style.display==='block')return;const el=e.target.closest('.b');el?showTip(el,e.clientX,e.clientY):hideTip()});
 document.addEventListener('click',e=>{if(e.target.closest('#menu')||e.target.closest('#ov'))return;closeMenu();if(longFired){longFired=false;return}
+  if(e.target.closest('#tip a'))return;const fh=e.target.closest('.fh');if(fh&&pinned!==fh)return showTopic(fh,e.clientX,e.clientY);
   const el=e.target.closest('.b');if(el&&pinned!==el)showTip(el,e.clientX,e.clientY,true);else hideTip()});
 
 const menu=$('menu');
@@ -133,7 +137,7 @@ function ctx(target,x,y){
   if(bl){const id=bl.dataset.b,{b}=find(data,id);
     openMenu([...ST.map((s,i)=>({t:i+' '+s.n+(b.stage===i?'  ✓':''),c:s.bg,f:()=>setStage(id,i)})),'-',
       {t:'Notizen',f:()=>editNotes(id)},{t:'Block bearbeiten',f:()=>editBlock(id)},{t:'Block löschen',f:()=>delBlock(id)}],x,y);return true}
-  if(fr){const tid=fr.dataset.t;openMenu([{t:'Block hinzufügen',f:()=>editBlock(null,tid)},'-',{t:'Thema umbenennen',f:()=>editTopic(tid)},{t:'Thema darunter einfügen',f:()=>editTopic(null,null,tid)},{t:'Thema löschen',f:()=>delTopic(tid)}],x,y);return true}
+  if(fr){const tid=fr.dataset.t;openMenu([{t:'Block hinzufügen',f:()=>editBlock(null,tid)},'-',{t:'Thema bearbeiten',f:()=>editTopic(tid)},{t:'Thema darunter einfügen',f:()=>editTopic(null,null,tid)},{t:'Thema löschen',f:()=>delTopic(tid)}],x,y);return true}
   if(col){const mid=col.dataset.m;openMenu([{t:'Thema hinzufügen',f:()=>editTopic(null,mid)}],x,y);return true}
   return false}
 document.addEventListener('contextmenu',e=>{if(ctx(e.target,e.clientX,e.clientY))e.preventDefault()});
@@ -164,10 +168,12 @@ function editBlock(id,tid){const b=id?find(data,id).b:{name:'',topics:'',link:(f
     else{const nid=uid('b');change(`${fd.name}: neu`,d=>{const x=findT(d,tid);if(!x||find(d,nid))return;x.t.blocks.push({id:nid,name:fd.name,topics:fd.topics,link:fd.link,effort:fd.effort,optional:fd.optional,stage:0,notes:''});log(d,{m:x.m.id,b:nid,a:'add'})})}})}
 function delBlock(id){const b=find(data,id).b;if(!confirm(b.name+' löschen?'))return;
   change(`${b.name}: gelöscht`,d=>{const x=find(d,id);if(!x)return;x.t.blocks.splice(x.i,1);log(d,{m:x.m.id,b:id,a:'delete',name:b.name})})}
-function editTopic(tid,mid,after){const t=tid?findT(data,tid).t:{name:''};
-  form(`<label>Thema<input name="name" required value="${esc(t.name)}"></label>`,fd=>{
-    if(tid)change(`Thema ${fd.name}: umbenannt`,d=>{const x=findT(d,tid);if(x)x.t.name=fd.name});
-    else{const nid=uid('t');change(`Thema ${fd.name}: neu`,d=>{if(findT(d,nid))return;const nt={id:nid,name:fd.name,blocks:[]};
+const parseLinks=s=>s.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.lastIndexOf('|');return i<0?{t:l,u:l}:{t:l.slice(0,i).trim()||l.slice(i+1).trim(),u:l.slice(i+1).trim()}});
+function editTopic(tid,mid,after){const t=tid?findT(data,tid).t:{name:'',links:[]};
+  form(`<label>Thema<input name="name" required value="${esc(t.name)}"></label><label>Links (je Zeile: Titel | URL)<textarea name="links">${esc((t.links||[]).map(l=>l.t+' | '+l.u).join('\n'))}</textarea></label>`,fd=>{
+    const links=parseLinks(fd.links||'');
+    if(tid)change(`Thema ${fd.name}: bearbeitet`,d=>{const x=findT(d,tid);if(x){x.t.name=fd.name;x.t.links=links}});
+    else{const nid=uid('t');change(`Thema ${fd.name}: neu`,d=>{if(findT(d,nid))return;const nt={id:nid,name:fd.name,links,blocks:[]};
       if(after){const x=findT(d,after);if(x)x.m.topics.splice(x.i+1,0,nt)}else d.modules.find(m=>m.id===mid)?.topics.push(nt)})}})}
 function delTopic(tid){const t=findT(data,tid).t;if(!confirm('Thema '+t.name+(t.blocks.length?' mit '+t.blocks.length+' Blöcken':'')+' löschen?'))return;
   change(`Thema ${t.name}: gelöscht`,d=>{const x=findT(d,tid);if(x)x.m.topics.splice(x.i,1)})}
